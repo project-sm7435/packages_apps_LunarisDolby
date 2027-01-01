@@ -3,10 +3,14 @@ name: Build Universal XiaomiDolby APK & Module
 on:
   push:
     branches: [ "16.2", "main" ]
-    tags: [ "v*" ]
-  pull_request:
-    branches: [ "16.2", "main" ]
+    paths-ignore:
+      - "README.md"
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional custom tag (e.g. v2.0). Leave empty to auto-bump."
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -20,6 +24,37 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Determine Next Version & Changelog
+        id: meta
+        run: |
+          LAST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+          CUSTOM="${{ github.event.inputs.version }}"
+          if [ -n "$CUSTOM" ]; then
+            NEXT_TAG="$CUSTOM"
+          elif [ -n "$LAST_TAG" ]; then
+            MAJOR=$(echo "$LAST_TAG" | sed -E 's/^v([0-9]+)\.([0-9]+).*/\1/')
+            MINOR=$(echo "$LAST_TAG" | sed -E 's/^v([0-9]+)\.([0-9]+).*/\2/')
+            NEXT_TAG="v${MAJOR}.$((MINOR + 1))"
+          else
+            NEXT_TAG="v1.0"
+          fi
+
+          if [ -n "$LAST_TAG" ]; then
+            NOTES=$(git log "${LAST_TAG}..HEAD" --no-merges --pretty=format:"- %s" -- src res AndroidManifest.xml magisk_module)
+          else
+            NOTES=$(git log -n 5 --no-merges --pretty=format:"- %s" -- src res AndroidManifest.xml magisk_module)
+          fi
+          if [ -z "$NOTES" ]; then
+            NOTES=$(git log -n 1 --no-merges --pretty=format:"- %s" -- src res AndroidManifest.xml magisk_module)
+          fi
+
+          echo "tag=$NEXT_TAG" >> "$GITHUB_OUTPUT"
+          {
+            echo "notes<<EOF"
+            echo "$NOTES"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -74,6 +109,8 @@ jobs:
           gradle-version: '8.13'
 
       - name: Build Universal Release APK
+        env:
+          VERSION_NAME: ${{ steps.meta.outputs.tag }}
         run: gradle assembleRelease --no-daemon
 
       - name: Package APK and Flashable Magisk/KSU Module
@@ -98,10 +135,7 @@ jobs:
 
           BUILD_DATE=$(date -u +%Y%m%d)
           sed -i "s/^versionCode=.*/versionCode=${BUILD_DATE}/" "$MOD_WORK/module.prop"
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            TAG_VER="${GITHUB_REF#refs/tags/}"
-            sed -i "s/^version=.*/version=${TAG_VER}/" "$MOD_WORK/module.prop"
-          fi
+          sed -i "s/^version=.*/version=${{ steps.meta.outputs.tag }}/" "$MOD_WORK/module.prop"
 
           (cd "$MOD_WORK" && zip -r -9 "$GITHUB_WORKSPACE/dist/XiaomiDolby-DSP-Addon-arm64.zip" .)
           ls -lh dist/
@@ -114,28 +148,11 @@ jobs:
             dist/XiaomiDolby-universal.apk
             dist/XiaomiDolby-DSP-Addon-arm64.zip
 
-      - name: Generate Release Changelog
-        id: changelog
-        run: |
-          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
-          if [ -n "$PREV_TAG" ]; then
-            NOTES=$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- %s" | grep -vE "Release changelog|Release notes" || true)
-            [ -z "$NOTES" ] && NOTES=$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- %s")
-          else
-            NOTES=$(git log -n 5 --no-merges --pretty=format:"- %s")
-          fi
-          {
-            echo "notes<<EOF"
-            echo "$NOTES"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
-          name: Dolby Atmos · MiSound (${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'Latest' }})
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Dolby Atmos · MiSound (${{ steps.meta.outputs.tag }})
           body: |
             <div align="center">
 
@@ -160,7 +177,7 @@ jobs:
 
             ### `02` · What's Fixed
 
-            ${{ steps.changelog.outputs.notes }}
+            ${{ steps.meta.outputs.notes }}
 
             ### `03` · Downloads
 
