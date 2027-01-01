@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -112,6 +114,22 @@ jobs:
             dist/XiaomiDolby-universal.apk
             dist/XiaomiDolby-DSP-Addon-arm64.zip
 
+      - name: Generate Release Changelog
+        id: changelog
+        run: |
+          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
+          if [ -n "$PREV_TAG" ]; then
+            NOTES=$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- %s" | grep -vE "Release changelog|Release notes" || true)
+            [ -z "$NOTES" ] && NOTES=$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- %s")
+          else
+            NOTES=$(git log -n 5 --no-merges --pretty=format:"- %s")
+          fi
+          {
+            echo "notes<<EOF"
+            echo "$NOTES"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
@@ -140,7 +158,11 @@ jobs:
             - **Xiaomi Sound (Mi Sound):** Stock profiles, headset presets, 10-band EQ, and 3D Surround with clean engine switching.
             - **Optional 64-bit DSP:** ViPER bass, Dynamic system, and ViPER clarity for headphones & Bluetooth on a 24-bit HAL / 32-bit float pipeline.
 
-            ### `02` · Downloads
+            ### `02` · What's Fixed
+
+            ${{ steps.changelog.outputs.notes }}
+
+            ### `03` · Downloads
 
             | File | Description |
             | :--- | :--- |
