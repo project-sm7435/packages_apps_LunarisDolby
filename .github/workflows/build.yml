@@ -117,17 +117,38 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
-          name: Xiaomi Dolby DSP Add-on (${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'Latest' }})
+          name: Dolby Atmos · MiSound (${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'Latest' }})
           body: |
-            ### What's Included
-            - **XiaomiDolby-DSP-Addon-arm64.zip** — Flashable Magisk / KernelSU / APatch module containing `XiaomiDolby.apk`, `privapp-permissions-dolby.xml`, `preinstalled-packages-platform-dolby.xml`, 64-bit `libdax_fx.so`, and automatic `audio_effects` patching (`music_helper` fix).
-            - **XiaomiDolby-universal.apk** — Standalone universal APK.
+            <div align="center">
 
-            ### Highlights
-            - Dolby Atmos + native 20-band GEQ and Xiaomi Sound (Mi Sound) with clean engine switching
-            - Optional 64-bit DSP controls (ViPER bass, Dynamic system, ViPER clarity) on headphones & Bluetooth
-            - 24-bit HAL output with 32-bit float mixer processing
-            - Turn off ViPER toggles while gaming to avoid extra CPU/RAM overhead
+            ### Dual Audio Engine for Android
+
+            <p>
+              <img src="https://img.shields.io/badge/DOLBY%20ATMOS-DAX3-7C4DFF?style=for-the-badge&labelColor=3A3A3C&logo=dolby&logoColor=white" alt="Dolby Atmos" />
+              <img src="https://img.shields.io/badge/XIAOMI%20SOUND-MISOUND-6750A4?style=for-the-badge&labelColor=3A3A3C&logo=xiaomi&logoColor=white" alt="Xiaomi Sound" />
+              <img src="https://img.shields.io/badge/DSP%20DRIVER-64--BIT-5E35B1?style=for-the-badge&labelColor=3A3A3C&logo=android&logoColor=white" alt="DSP Driver" />
+              <img src="https://img.shields.io/badge/UI-MATERIAL%203%20EXPRESSIVE-B39DDB?style=for-the-badge&labelColor=3A3A3C" alt="UI" />
+            </p>
+
+            </div>
+
+            ---
+
+            ### `01` · Highlights
+
+            - **Dolby Atmos (DAP):** Full profile switching with native 20-band Graphic EQ, Intelligent EQ, Dialogue Enhancer, and Volume Leveler.
+            - **Xiaomi Sound (Mi Sound):** Stock profiles, headset presets, 10-band EQ, and 3D Surround with clean engine switching.
+            - **Optional 64-bit DSP:** ViPER bass, Dynamic system, and ViPER clarity for headphones & Bluetooth on a 24-bit HAL / 32-bit float pipeline.
+
+            ### `02` · Downloads
+
+            | File | Description |
+            | :--- | :--- |
+            | `XiaomiDolby-DSP-Addon-arm64.zip` | Universal flashable module for Magisk, KernelSU, and APatch |
+            | `XiaomiDolby-universal.apk` | Standalone universal Material 3 Expressive app |
+
+            > [!IMPORTANT]
+            > Extra DSP effects (**ViPER bass**, **Dynamic system**, **ViPER clarity**) use additional CPU and RAM while active. Turn those toggles **off** while gaming for maximum performance — native Dolby DAP already provides stock-grade tuning out of the box.
           files: |
             dist/XiaomiDolby-DSP-Addon-arm64.zip
             dist/XiaomiDolby-universal.apk
