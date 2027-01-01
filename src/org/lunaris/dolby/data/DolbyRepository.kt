@@ -938,10 +938,41 @@ class DolbyRepository private constructor(appContext: Context) : AutoCloseable {
         }
     }
 
+    private fun resolveActiveOutputInfo(): AudioDeviceInfo? {
+        val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.isSink }
+        val routed = runCatching {
+            audioManager.getDevicesForAttributes(ATTRIBUTES_MEDIA).firstOrNull()
+        }.getOrNull()
+        if (routed != null) {
+            return outputs.firstOrNull { info ->
+                info.type == routed.type &&
+                    routed.address.isNotBlank() &&
+                    info.address.equals(routed.address, ignoreCase = true)
+            } ?: outputs.firstOrNull { it.type == routed.type }
+        }
+        return outputs.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                it.type == AudioDeviceInfo.TYPE_LINE_ANALOG ||
+                it.type == AudioDeviceInfo.TYPE_LINE_DIGITAL ||
+                it.type == AudioDeviceInfo.TYPE_AUX_LINE
+        } ?: outputs.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+        } ?: outputs.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER ||
+                it.type == AudioDeviceInfo.TYPE_BLE_BROADCAST ||
+                it.type == AudioDeviceInfo.TYPE_HEARING_AID ||
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+        } ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+    }
+
     private fun checkIsOnSpeaker(): Boolean {
         return try {
-            val device = audioManager.getDevicesForAttributes(ATTRIBUTES_MEDIA).firstOrNull()
-                ?: return false
+            val device = resolveActiveOutputInfo() ?: return false
             device.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
         } catch (e: Throwable) {
             DolbyConstants.dlog(TAG, "Error checking speaker state: ${e.message}")
@@ -951,7 +982,7 @@ class DolbyRepository private constructor(appContext: Context) : AutoCloseable {
 
     private fun checkIsOnBluetooth(): Boolean {
         return try {
-            val device = audioManager.getDevicesForAttributes(ATTRIBUTES_MEDIA).firstOrNull() ?: return false
+            val device = resolveActiveOutputInfo() ?: return false
             device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                 device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
                 device.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
@@ -964,20 +995,13 @@ class DolbyRepository private constructor(appContext: Context) : AutoCloseable {
 
     private fun detectOutputDevice(): AudioOutputDevice {
         return try {
-            val device = audioManager.getDevicesForAttributes(ATTRIBUTES_MEDIA).firstOrNull()
+            val matchedInfo = resolveActiveOutputInfo()
                 ?: return AudioOutputDevice(AudioOutputType.SPEAKER)
-            val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            val matchedInfo = outputs.firstOrNull { info ->
-                info.isSink && info.type == device.type &&
-                    device.address.isNotBlank() && info.address.equals(device.address, ignoreCase = true)
-            } ?: outputs.firstOrNull { info ->
-                info.isSink && info.type == device.type
-            }
-            val rawName = matchedInfo?.productName?.toString()?.trim().orEmpty()
+            val rawName = matchedInfo.productName?.toString()?.trim().orEmpty()
             val cleanName = if (rawName.equals(android.os.Build.MODEL, ignoreCase = true) ||
                 rawName.equals(android.os.Build.DEVICE, ignoreCase = true)
             ) "" else rawName
-            when (device.type) {
+            when (matchedInfo.type) {
                 AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
                 AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
                 AudioDeviceInfo.TYPE_BLE_HEADSET,

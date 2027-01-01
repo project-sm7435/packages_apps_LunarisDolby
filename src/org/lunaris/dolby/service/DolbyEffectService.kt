@@ -645,16 +645,53 @@ class DolbyEffectService : Service() {
     }
 
     private fun getCurrentOutputDevice(): OutputRoute? {
+        val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val routedDevice = try {
             audioManager
                 .getDevicesForAttributes(ATTRIBUTES_MEDIA)
                 .firstOrNull()
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to get active media route", e)
+            Log.w(TAG, "getDevicesForAttributes unavailable, using getDevices fallback", e)
             null
-        } ?: return null
+        }
 
-        val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        if (routedDevice == null) {
+            val sinks = outputs.filter { it.isSink }
+            val fallback = sinks.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    it.type == AudioDeviceInfo.TYPE_LINE_ANALOG ||
+                    it.type == AudioDeviceInfo.TYPE_LINE_DIGITAL ||
+                    it.type == AudioDeviceInfo.TYPE_AUX_LINE
+            } ?: sinks.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                    it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+            } ?: sinks.firstOrNull {
+                isBluetoothOutputType(it.type)
+            } ?: sinks.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            } ?: return null
+
+            val isBt = isBluetoothOutputType(fallback.type)
+            val resolvedAddress = if (isBt) {
+                DeviceStateManager.normalizeBtAddress(fallback.address)
+                    ?: DeviceStateManager.normalizeBtAddress(lastActiveBtAddress)
+                    ?: fallback.address.orEmpty()
+            } else {
+                fallback.address.orEmpty()
+            }
+            val resolvedName = fallback.productName?.toString()?.trim().orEmpty().ifBlank {
+                if (isBt) lastActiveBtName else ""
+            }
+            return OutputRoute(
+                type = fallback.type,
+                id = fallback.id,
+                address = resolvedAddress,
+                productName = resolvedName
+            )
+        }
+
         val routedAddress = routedDevice.address.orEmpty().trim()
         val isBt = isBluetoothOutputType(routedDevice.type)
         val cachedBtAddr = if (isBt) lastActiveBtAddress else ""
