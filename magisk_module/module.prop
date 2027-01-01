@@ -1,0 +1,7 @@
+id=dolby_dsp_addon
+name=Xiaomi Dolby DSP Add-on
+version=v1.0
+versionCode=20270101
+author=ZetyaWyn
+description=Xiaomi Dolby Atmos companion module with 64-bit DSP driver, XiaomiDolby app, and audio_effects patch (music_helper fix).
+banner=https://cosplaytele.com/wp-content/uploads/2026/10/Umeko-J-cosplay-Hsin-Wuthering-Waves-52_result.webp

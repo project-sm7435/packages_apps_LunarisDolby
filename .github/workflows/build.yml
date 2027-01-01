@@ -1,0 +1,121 @@
+name: Build Universal XiaomiDolby APK & Module
+
+on:
+  push:
+    branches: [ "16.2", "main" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "16.2", "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK (API 36) with AOSP hidden APIs
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" > /dev/null
+          curl -fSL \
+            "https://github.com/Reginer/aosp-android-jar/raw/main/android-36/android.jar" \
+            -o "$ANDROID_HOME/platforms/android-36/android.jar"
+          mkdir -p /tmp/stub/com/android/okhttp/internalandroidapi
+          echo 'package com.android.okhttp.internalandroidapi; public interface HasCacheHolder {}' > /tmp/stub/com/android/okhttp/internalandroidapi/HasCacheHolder.java
+          javac /tmp/stub/com/android/okhttp/internalandroidapi/HasCacheHolder.java
+          jar uf "$ANDROID_HOME/platforms/android-36/android.jar" -C /tmp/stub com/android/okhttp/internalandroidapi/HasCacheHolder.class
+
+      - name: Prepare signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KS_PATH="$RUNNER_TEMP/release.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KS_PATH"
+            echo "KEYSTORE_FILE=$KS_PATH" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v \
+              -keystore "$KS_PATH" \
+              -storepass android \
+              -keypass android \
+              -alias dolby \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=XiaomiDolby, OU=Audio, O=Universal, L=Unknown, S=Unknown, C=US"
+            echo "KEYSTORE_FILE=$KS_PATH" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=dolby" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Build Universal Release APK
+        run: gradle assembleRelease --no-daemon
+
+      - name: Package APK and Flashable Magisk/KSU Module
+        run: |
+          mkdir -p dist
+          cp build/outputs/apk/release/*-release.apk dist/XiaomiDolby-universal.apk
+
+          MOD_WORK="$RUNNER_TEMP/dolby_mod"
+          rm -rf "$MOD_WORK"
+          cp -a magisk_module "$MOD_WORK"
+
+          mkdir -p "$MOD_WORK/system/system_ext/priv-app/XiaomiDolby"
+          mkdir -p "$MOD_WORK/system/system_ext/etc/permissions"
+          mkdir -p "$MOD_WORK/system/system_ext/etc/sysconfig"
+          cp dist/XiaomiDolby-universal.apk "$MOD_WORK/system/system_ext/priv-app/XiaomiDolby/XiaomiDolby.apk"
+          if [ -f privapp-permissions-dolby.xml ]; then
+            cp privapp-permissions-dolby.xml "$MOD_WORK/system/system_ext/etc/permissions/privapp-permissions-dolby.xml"
+          fi
+          if [ -f preinstalled-packages-platform-dolby.xml ]; then
+            cp preinstalled-packages-platform-dolby.xml "$MOD_WORK/system/system_ext/etc/sysconfig/preinstalled-packages-platform-dolby.xml"
+          fi
+
+          BUILD_DATE=$(date -u +%Y%m%d)
+          sed -i "s/^versionCode=.*/versionCode=${BUILD_DATE}/" "$MOD_WORK/module.prop"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_VER="${GITHUB_REF#refs/tags/}"
+            sed -i "s/^version=.*/version=${TAG_VER}/" "$MOD_WORK/module.prop"
+          fi
+
+          (cd "$MOD_WORK" && zip -r -9 "$GITHUB_WORKSPACE/dist/XiaomiDolby-DSP-Addon-arm64.zip" .)
+          ls -lh dist/
+
+      - name: Upload APK and Module artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: XiaomiDolby-universal-build
+          path: |
+            dist/XiaomiDolby-universal.apk
+            dist/XiaomiDolby-DSP-Addon-arm64.zip
+
+      - name: Publish GitHub Release (on tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/XiaomiDolby-universal.apk
+            dist/XiaomiDolby-DSP-Addon-arm64.zip
